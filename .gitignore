@@ -1,0 +1,76 @@
+<CodeBlock language="gitignore" editable>
+# ==============================
+# Python
+# ==============================
+__pycache__/
+*.py[cod]
+*.pyd
+*.so
+
+Virtual environments
+.venv/
+venv/
+env/
+ENV/
+Python packaging
+build/
+dist/
+*.egg-info/
+==============================
+Environment variables / secrets
+==============================
+.env
+.env.*
+!.env.example
+==============================
+IDEs and editors
+==============================
+.vscode/
+.idea/
+*.swp
+*.swo
+==============================
+Jupyter
+==============================
+.ipynb_checkpoints/
+==============================
+Logs
+==============================
+*.log
+logs/
+==============================
+Testing / coverage
+==============================
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+==============================
+ML artifacts
+==============================
+*.pkl
+*.joblib
+*.model
+*.pt
+*.pth
+*.onnx
+==============================
+Datasets and generated data
+==============================
+data/raw/
+data/processed/
+data/external/
+==============================
+Experiment outputs
+==============================
+mlruns/
+outputs/
+artifacts/
+checkpoints/
+==============================
+OS files
+==============================
+.DS_Store
+Thumbs.db
+desktop.ini
+</CodeBlock>
