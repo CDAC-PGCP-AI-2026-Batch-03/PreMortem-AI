@@ -4,11 +4,14 @@ version = "0.1.0"
 description = "Agentic AI-powered software change risk assessment and failure prediction system"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "fastapi>=0.165.0",
+]
 
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "radon>=6.0.1",
     "ruff>=0.17.6",
 ]
 
