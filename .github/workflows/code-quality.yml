@@ -1,0 +1,63 @@
+
+name: Code Quality Analysis
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Ruff and Radon Analysis
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+
+      - name: Install quality tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff radon
+
+      - name: Create reports directory
+        run: mkdir -p reports
+
+      - name: Run Ruff lint checks
+        run: ruff check --output-format=github .
+
+      - name: Generate Ruff JSON report
+        if: always()
+        run: |
+          ruff check --output-format=json \
+            --output-file=reports/ruff.json . || true
+
+      - name: Run Radon complexity analysis
+        if: always()
+        run: python scripts/quality_report.py
+
+      - name: Generate Radon metrics
+        if: always()
+        run: |
+          radon cc app/ -j > reports/radon-complexity.json
+          radon mi app/ -j > reports/radon-maintainability.json
+
+      - name: Upload quality reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: code-quality-reports
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 30
