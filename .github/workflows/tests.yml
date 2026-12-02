@@ -1,0 +1,58 @@
+
+name: Automated Tests and Coverage
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Pytest and Coverage
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install project dependencies
+        run: uv sync --locked --all-groups
+
+      - name: Create reports directory
+        run: mkdir -p reports
+
+      - name: Run Pytest with coverage
+        run: |
+          uv run python -m pytest -v \
+            --junitxml=reports/junit.xml \
+            --cov=scripts \
+            --cov-report=term-missing \
+            --cov-report=xml:reports/coverage.xml \
+            --cov-report=json:reports/coverage.json \
+            --cov-report=html:reports/coverage-html
+
+      - name: Upload test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-and-coverage-reports
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 30
