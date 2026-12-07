@@ -9,8 +9,7 @@ def test_analyze_file_with_simple_function(tmp_path):
     """A simple function should have low complexity and no findings."""
     source_file = tmp_path / "sample.py"
     source_file.write_text(
-        "def add(a, b):\n"
-        "    return a + b\n",
+        "def add(a, b):\n    return a + b\n",
         encoding="utf-8",
     )
 
@@ -26,10 +25,7 @@ def test_analyze_file_detects_high_complexity(tmp_path):
     """A function with many branches should produce a high-complexity finding."""
     source_file = tmp_path / "complex.py"
 
-    conditions = "\n".join(
-        f"    if value == {i}:\n        result = {i}"
-        for i in range(11)
-    )
+    conditions = "\n".join(f"    if value == {i}:\n        result = {i}" for i in range(11))
 
     source_file.write_text(
         f"def complex_function(value):\n{conditions}\n    return value\n",
@@ -38,10 +34,7 @@ def test_analyze_file_detects_high_complexity(tmp_path):
 
     result = quality_report.analyze_file(source_file)
 
-    assert any(
-        finding["type"] == "high_complexity"
-        for finding in result["findings"]
-    )
+    assert any(finding["type"] == "high_complexity" for finding in result["findings"])
 
 
 def test_main_generates_json_report(tmp_path, monkeypatch):
@@ -51,8 +44,7 @@ def test_main_generates_json_report(tmp_path, monkeypatch):
     source_dir.mkdir()
 
     (source_dir / "sample.py").write_text(
-        "def add(a, b):\n"
-        "    return a + b\n",
+        "def add(a, b):\n    return a + b\n",
         encoding="utf-8",
     )
 
@@ -78,10 +70,7 @@ def test_main_exits_when_complexity_is_too_high(tmp_path, monkeypatch):
     report_dir = tmp_path / "reports"
     source_dir.mkdir()
 
-    conditions = "\n".join(
-        f"    if value == {i}:\n        result = {i}"
-        for i in range(11)
-    )
+    conditions = "\n".join(f"    if value == {i}:\n        result = {i}" for i in range(11))
 
     (source_dir / "complex.py").write_text(
         f"def complex_function(value):\n{conditions}\n    return value\n",
