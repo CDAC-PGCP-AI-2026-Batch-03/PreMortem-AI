@@ -1,4 +1,4 @@
-<CodeBlock language="gitignore" editable>
+
 # ==============================
 # Python
 # ==============================
@@ -7,75 +7,104 @@ __pycache__/
 *.pyd
 *.so
 
-Virtual environments
+# ==============================
+# Virtual environments
+# ==============================
 .venv/
 venv/
 env/
 ENV/
-Python packaging
+
+# ==============================
+# Python packaging
+# ==============================
 build/
 dist/
 *.egg-info/
-==============================
-Environment variables / secrets
-==============================
+
+# ==============================
+# Environment variables / secrets
+# ==============================
 .env
 .env.*
 !.env.example
-==============================
-IDEs and editors
-==============================
+
+# ==============================
+# IDEs and editors
+# ==============================
 .vscode/
 .idea/
 *.swp
 *.swo
-==============================
-Jupyter
-==============================
+
+# ==============================
+# Jupyter
+# ==============================
 .ipynb_checkpoints/
-==============================
-Logs
-==============================
+
+# ==============================
+# Logs
+# ==============================
 *.log
 logs/
-==============================
-Testing / coverage
-==============================
+
+# ==============================
+# Testing and coverage
+# ==============================
 .pytest_cache/
 .coverage
+.coverage.*
+coverage.json
 coverage.xml
 htmlcov/
-==============================
-ML artifacts
-==============================
+
+# ==============================
+# Code quality tools
+# ==============================
+.ruff_cache/
+.mypy_cache/
+
+# ==============================
+# Generated security reports
+# ==============================
+bandit-report.json
+gitleaks-report.json
+pip-audit-report.json
+semgrep-report.json
+
+# ==============================
+# Generated analysis reports
+# ==============================
+reports/
+
+# ==============================
+# ML artifacts
+# ==============================
 *.pkl
 *.joblib
 *.model
 *.pt
 *.pth
 *.onnx
-==============================
-Datasets and generated data
-==============================
+
+# ==============================
+# Datasets and generated data
+# ==============================
 data/raw/
 data/processed/
 data/external/
-==============================
-Experiment outputs
-==============================
+
+# ==============================
+# Experiment outputs
+# ==============================
 mlruns/
 outputs/
 artifacts/
 checkpoints/
-==============================
-OS files
-==============================
+
+# ==============================
+# Operating system files
+# ==============================
 .DS_Store
 Thumbs.db
 desktop.ini
-</CodeBlock>
-
-# Test and coverage reports
-reports/
-.coverage
-.pytest_cache/
