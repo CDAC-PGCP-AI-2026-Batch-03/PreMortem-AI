@@ -5,8 +5,11 @@ description = "Agentic AI-powered software change risk assessment and failure pr
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "alembic>=1.13,<2.0",
     "fastapi>=0.165.0",
+    "psycopg[binary]>=3.2,<4.0",
     "pydantic-settings>=2.16.4",
+    "sqlalchemy>=2.0,<3.0",
     "uvicorn[standard]>=0.55.0",
 ]
 

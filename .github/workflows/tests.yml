@@ -43,6 +43,7 @@ jobs:
           uv run python -m pytest -v \
             --junitxml=reports/junit.xml \
             --cov=scripts \
+            --cov=app \
             --cov-report=term-missing \
             --cov-report=xml:reports/coverage.xml \
             --cov-report=json:reports/coverage.json \
@@ -53,6 +54,65 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-and-coverage-reports
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 30
+
+
+  postgresql-integration:
+    name: PostgreSQL Integration Tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+
+        env:
+          POSTGRES_USER: premortem_user
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: premortem_ai_test
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U premortem_user -d premortem_ai_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install project dependencies
+        run: uv sync --locked --all-groups
+
+      - name: Create reports directory
+        run: mkdir -p reports
+
+      - name: Run PostgreSQL integration tests
+        env:
+          PREMORTEM_TEST_DATABASE_URL: postgresql+psycopg://premortem_user:ci_only_password@localhost:5432/premortem_ai_test
+        run: |
+          uv run python -m pytest tests/test_postgresql_integration.py -v \
+            --junitxml=reports/postgresql-junit.xml
+
+      - name: Upload PostgreSQL integration reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgresql-integration-reports
           path: reports/
           if-no-files-found: warn
           retention-days: 30
