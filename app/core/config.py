@@ -38,8 +38,15 @@ class Settings(BaseSettings):
         "CRITICAL",
     ] = "INFO"
 
-    # Reserved for future integrations
+    # Database configuration
     database_url: SecretStr | None = None
+    database_connect_timeout: int = Field(
+        default=5,
+        ge=1,
+        le=60,
+    )
+
+    # GitHub integration
     github_webhook_secret: SecretStr | None = None
 
     # Pydantic Settings configuration

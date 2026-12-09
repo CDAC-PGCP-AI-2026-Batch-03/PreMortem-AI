@@ -1060,3 +1060,12 @@ Do not introduce major architectural patterns, dependencies, or frameworks witho
 ---
 
 **PreMortem AI — Predict deployment risks before they become production failures.**
+
+## 25. Database Setup
+
+PreMortem AI uses PostgreSQL, SQLAlchemy, Psycopg 3,
+and Alembic for database infrastructure.
+
+For database configuration, migrations, session management,
+and testing instructions, see the
+[Database Foundation Guide](docs/DATABASE_FOUNDATION.md).
