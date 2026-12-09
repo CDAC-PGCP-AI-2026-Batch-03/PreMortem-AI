@@ -4,11 +4,13 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from starlette.concurrency import run_in_threadpool
 
 from app.api.router import api_router
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, get_logger
+from app.db.session import dispose_database_engine
 
 logger = get_logger(__name__)
 
@@ -35,6 +37,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         app.state.is_started = False
 
+    try:
+        await run_in_threadpool(dispose_database_engine)
+    finally:
         logger.info(
             "Shutting down %s",
             settings.app_name,
