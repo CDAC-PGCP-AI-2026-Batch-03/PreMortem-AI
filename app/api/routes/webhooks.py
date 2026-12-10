@@ -4,9 +4,11 @@ import json
 
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from app.core.logging import get_logger
 from app.schemas.github_webhook import GitHubPullRequestPayload
+from app.services.github_delivery import register_webhook_delivery
 from app.services.github_signature import verify_github_signature
 from app.services.github_webhook import normalize_pull_request_event
 
@@ -104,6 +106,23 @@ async def receive_github_webhook(request: Request) -> dict[str, str]:
         return {
             "status": "ignored",
             "reason": "unsupported_pull_request_action",
+        }
+
+        # Register the delivery and detect duplicates.
+    is_new_delivery = await run_in_threadpool(
+        register_webhook_delivery,
+        event,
+    )
+
+    if not is_new_delivery:
+        logger.info(
+            "Ignored duplicate GitHub webhook: delivery_id=%s",
+            event.delivery_id,
+        )
+        return {
+            "status": "duplicate",
+            "reason": "duplicate_delivery",
+            "delivery_id": event.delivery_id,
         }
 
     # 8. Log safe event metadata. Never log the secret or raw payload.

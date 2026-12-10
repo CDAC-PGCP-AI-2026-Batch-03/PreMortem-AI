@@ -10,9 +10,15 @@ WEBHOOK_SECRET = "test-webhook-secret"
 
 
 @pytest.fixture
-def configured_webhook_client(backend_client, backend_app):
-    """Configure a test secret for the webhook endpoint."""
+def configured_webhook_client(backend_client, backend_app, monkeypatch):
+    """Configure the webhook endpoint with an isolated delivery service."""
     backend_app.state.settings.github_webhook_secret = SecretStr(WEBHOOK_SECRET)
+
+    monkeypatch.setattr(
+        "app.api.routes.webhooks.register_webhook_delivery",
+        lambda event: True,
+    )
+
     return backend_client
 
 
@@ -173,3 +179,27 @@ def test_missing_delivery_header_is_rejected(
     )
 
     assert response.status_code == 400
+
+
+def test_duplicate_webhook_is_ignored(
+    configured_webhook_client,
+    valid_payload,
+    monkeypatch,
+):
+    """A previously registered delivery should be ignored."""
+
+    monkeypatch.setattr(
+        "app.api.routes.webhooks.register_webhook_delivery",
+        lambda event: False,
+    )
+
+    response = configured_webhook_client.post(
+        "/api/v1/webhooks/github",
+        content=valid_payload,
+        headers=make_headers(valid_payload),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "duplicate"
+    assert response.json()["reason"] == "duplicate_delivery"
+    assert response.json()["delivery_id"] == "test-delivery-123"
