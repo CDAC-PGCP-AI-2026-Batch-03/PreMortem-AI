@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, get_logger
 from app.db.session import dispose_database_engine
+from app.integrations.github.client import GitHubClient
 
 logger = get_logger(__name__)
 
@@ -67,6 +68,7 @@ def create_app() -> FastAPI:
     )
 
     application.state.settings = settings
+    application.state.github_client = GitHubClient()
     application.state.is_started = False
 
     register_exception_handlers(application)

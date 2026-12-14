@@ -48,6 +48,9 @@ class Settings(BaseSettings):
 
     # GitHub integration
     github_webhook_secret: SecretStr | None = None
+    github_app_id: int | None = Field(default=None, gt=0)
+    github_installation_id: int | None = Field(default=None, gt=0)
+    github_private_key_path: Path | None = None
 
     # Pydantic Settings configuration
     model_config = SettingsConfigDict(

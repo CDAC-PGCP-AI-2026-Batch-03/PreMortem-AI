@@ -1,0 +1,407 @@
+"""Tests for the GitHub REST API client."""
+
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+
+import app.integrations.github.client as github_client_module
+from app.integrations.github.client import (
+    GitHubAPIError,
+    GitHubClient,
+)
+
+
+@pytest.fixture
+def mock_github_client(monkeypatch):
+    """Provide a GitHub client with mocked HTTP transport and token manager."""
+
+    real_async_client = httpx.AsyncClient
+    requests = []
+
+    def install_handler(handler):
+        transport = httpx.MockTransport(handler)
+
+        def client_factory(*args, **kwargs):
+            return real_async_client(
+                *args,
+                transport=transport,
+                **kwargs,
+            )
+
+        monkeypatch.setattr(
+            github_client_module.httpx,
+            "AsyncClient",
+            client_factory,
+        )
+
+    token_manager = AsyncMock()
+    token_manager.get_access_token.return_value = "test-access-token"
+    token_manager.refresh_access_token.return_value = "refreshed-access-token"
+
+    def response_handler(request):
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "id": 123456,
+                "name": "inventory-service",
+                "full_name": "premortem-ai/inventory-service",
+            },
+        )
+
+    install_handler(response_handler)
+
+    client = GitHubClient(token_manager=token_manager)
+
+    return client, token_manager, requests, install_handler
+
+
+@pytest.mark.anyio
+async def test_get_repository_success(mock_github_client):
+    client, token_manager, requests, _ = mock_github_client
+
+    result = await client.get_repository(
+        "premortem-ai",
+        "inventory-service",
+    )
+
+    assert result["id"] == 123456
+    assert result["name"] == "inventory-service"
+    assert result["full_name"] == "premortem-ai/inventory-service"
+
+    assert len(requests) == 1
+
+    request = requests[0]
+
+    assert request.method == "GET"
+    assert request.url == ("https://api.github.com/repos/premortem-ai/inventory-service")
+
+    assert request.headers["Authorization"] == "Bearer test-access-token"
+    assert request.headers["Accept"] == "application/vnd.github+json"
+    assert request.headers["X-GitHub-Api-Version"] == "2026-03-10"
+    assert request.headers["User-Agent"] == "PreMortem-AI"
+
+    token_manager.get_access_token.assert_awaited_once()
+    token_manager.refresh_access_token.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_repository_url_components_are_encoded(mock_github_client):
+    client, _, requests, _ = mock_github_client
+
+    await client.get_repository(
+        "organization name",
+        "repository/name",
+    )
+
+    assert requests[0].url.raw_path == (b"/repos/organization%20name/repository%2Fname")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("owner", "repo"),
+    [
+        ("", "inventory-service"),
+        ("premortem-ai", ""),
+        ("   ", "inventory-service"),
+        ("premortem-ai", "   "),
+    ],
+)
+async def test_empty_repository_fields_raise_value_error(
+    mock_github_client,
+    owner,
+    repo,
+):
+    client, token_manager, requests, _ = mock_github_client
+
+    with pytest.raises(
+        ValueError,
+        match="Repository owner and name are required",
+    ):
+        await client.get_repository(owner, repo)
+
+    assert requests == []
+    token_manager.get_access_token.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_unauthorized_request_refreshes_token_and_retries(
+    mock_github_client,
+):
+    client, token_manager, requests, install_handler = mock_github_client
+
+    responses = [
+        httpx.Response(401, json={"message": "Bad credentials"}),
+        httpx.Response(
+            200,
+            json={
+                "id": 123456,
+                "name": "inventory-service",
+            },
+        ),
+    ]
+
+    def handler(request):
+        requests.append(request)
+        return responses.pop(0)
+
+    install_handler(handler)
+
+    result = await client.get_repository(
+        "premortem-ai",
+        "inventory-service",
+    )
+
+    assert result["id"] == 123456
+    assert len(requests) == 2
+
+    assert requests[0].headers["Authorization"] == "Bearer test-access-token"
+    assert requests[1].headers["Authorization"] == "Bearer refreshed-access-token"
+
+    token_manager.get_access_token.assert_awaited_once()
+    token_manager.refresh_access_token.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_second_unauthorized_response_raises_github_api_error(
+    mock_github_client,
+):
+    client, token_manager, requests, install_handler = mock_github_client
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(
+            401,
+            json={"message": "Bad credentials"},
+        )
+
+    install_handler(handler)
+
+    with pytest.raises(GitHubAPIError) as exc_info:
+        await client.get_repository(
+            "premortem-ai",
+            "inventory-service",
+        )
+
+    assert exc_info.value.status_code == 401
+    assert str(exc_info.value) == "GitHub authentication failed."
+
+    assert len(requests) == 2
+    token_manager.get_access_token.assert_awaited_once()
+    token_manager.refresh_access_token.assert_awaited_once()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("status_code", "expected_message"),
+    [
+        (
+            403,
+            "GitHub denied the request. Check app permissions and API rate limits.",
+        ),
+        (
+            404,
+            "GitHub resource was not found or is inaccessible to this installation.",
+        ),
+        (
+            500,
+            "GitHub API request failed with status 500.",
+        ),
+        (
+            502,
+            "GitHub API request failed with status 502.",
+        ),
+        (
+            503,
+            "GitHub API request failed with status 503.",
+        ),
+    ],
+)
+async def test_github_http_errors(
+    mock_github_client,
+    status_code,
+    expected_message,
+):
+    client, token_manager, requests, install_handler = mock_github_client
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(
+            status_code,
+            json={"message": "GitHub API error"},
+        )
+
+    install_handler(handler)
+
+    with pytest.raises(GitHubAPIError) as exc_info:
+        await client.get_repository(
+            "premortem-ai",
+            "inventory-service",
+        )
+
+    assert exc_info.value.status_code == status_code
+    assert str(exc_info.value) == expected_message
+
+    assert len(requests) == 1
+    token_manager.get_access_token.assert_awaited_once()
+    token_manager.refresh_access_token.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_network_failure_raises_github_api_error(
+    mock_github_client,
+):
+    client, token_manager, requests, install_handler = mock_github_client
+
+    def handler(request):
+        requests.append(request)
+        raise httpx.ConnectError(
+            "Connection failed",
+            request=request,
+        )
+
+    install_handler(handler)
+
+    with pytest.raises(
+        GitHubAPIError,
+        match="Could not communicate with the GitHub API",
+    ) as exc_info:
+        await client.get_repository(
+            "premortem-ai",
+            "inventory-service",
+        )
+
+    assert exc_info.value.status_code is None
+    assert len(requests) == 1
+
+    token_manager.get_access_token.assert_awaited_once()
+    token_manager.refresh_access_token.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_invalid_json_response_raises_github_api_error(
+    mock_github_client,
+):
+    client, _, requests, install_handler = mock_github_client
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(
+            200,
+            content=b"invalid-json",
+            headers={"Content-Type": "application/json"},
+        )
+
+    install_handler(handler)
+
+    with pytest.raises(
+        GitHubAPIError,
+        match="GitHub returned an invalid JSON response",
+    ) as exc_info:
+        await client.get_repository(
+            "premortem-ai",
+            "inventory-service",
+        )
+
+    assert exc_info.value.status_code is None
+    assert len(requests) == 1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "response_body",
+    [
+        ["unexpected", "list"],
+        "unexpected string",
+        123,
+        None,
+    ],
+)
+async def test_unexpected_response_format_raises_github_api_error(
+    mock_github_client,
+    response_body,
+):
+    client, _, requests, install_handler = mock_github_client
+
+    def handler(request):
+        requests.append(request)
+
+        if response_body is None:
+            return httpx.Response(
+                200,
+                content=b"null",
+                headers={"Content-Type": "application/json"},
+            )
+
+        return httpx.Response(
+            200,
+            json=response_body,
+        )
+
+    install_handler(handler)
+
+    with pytest.raises(
+        GitHubAPIError,
+        match="GitHub returned an unexpected response format",
+    ) as exc_info:
+        await client.get_repository(
+            "premortem-ai",
+            "inventory-service",
+        )
+
+    assert exc_info.value.status_code is None
+    assert len(requests) == 1
+
+
+@pytest.mark.anyio
+async def test_token_generation_failure_propagates(
+    mock_github_client,
+):
+    client, token_manager, requests, _ = mock_github_client
+
+    token_manager.get_access_token.side_effect = RuntimeError("Token generation failed")
+
+    with pytest.raises(
+        RuntimeError,
+        match="Token generation failed",
+    ):
+        await client.get_repository(
+            "premortem-ai",
+            "inventory-service",
+        )
+
+    assert requests == []
+    token_manager.get_access_token.assert_awaited_once()
+    token_manager.refresh_access_token.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_refresh_token_failure_propagates(
+    mock_github_client,
+):
+    client, token_manager, requests, install_handler = mock_github_client
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(
+            401,
+            json={"message": "Bad credentials"},
+        )
+
+    install_handler(handler)
+
+    token_manager.refresh_access_token.side_effect = RuntimeError("Token refresh failed")
+
+    with pytest.raises(
+        RuntimeError,
+        match="Token refresh failed",
+    ):
+        await client.get_repository(
+            "premortem-ai",
+            "inventory-service",
+        )
+
+    assert len(requests) == 1
+    token_manager.get_access_token.assert_awaited_once()
+    token_manager.refresh_access_token.assert_awaited_once()

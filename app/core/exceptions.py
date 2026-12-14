@@ -76,6 +76,20 @@ class ServiceUnavailableError(AppException):
         )
 
 
+class ExternalServiceError(AppException):
+    """Raised when an external service returns an unexpected response."""
+
+    def __init__(
+        self,
+        message: str = "An external service returned an unexpected response.",
+    ) -> None:
+        super().__init__(
+            message=message,
+            code="EXTERNAL_SERVICE_ERROR",
+            status_code=502,
+        )
+
+
 # ==========================================
 # Standardized Error Response
 # ==========================================
