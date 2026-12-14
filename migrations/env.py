@@ -7,6 +7,7 @@ from sqlalchemy import create_engine, pool
 
 from app.core.config import get_settings
 from app.db.base import Base
+from app.db.models import WebhookDelivery  # noqa: F401
 
 config = context.config
 
