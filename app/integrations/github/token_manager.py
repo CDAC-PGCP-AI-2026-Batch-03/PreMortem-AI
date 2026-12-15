@@ -39,14 +39,40 @@ class GitHubInstallationTokenManager:
     async def _generate_access_token(self) -> str:
         """Exchange the GitHub App JWT for an installation token."""
 
+        installation_id = self._get_installation_id()
+        app_jwt = generate_app_jwt()
+
+        response = await self._request_installation_token(
+            installation_id,
+            app_jwt,
+        )
+
+        access_token, parsed_expiration = self._parse_token_response(response)
+
+        self._access_token = access_token
+        self._expires_at = parsed_expiration
+
+        return self._access_token
+
+    @staticmethod
+    def _get_installation_id() -> int:
+        """Return the configured GitHub App installation ID."""
+
         settings = get_settings()
 
         if settings.github_installation_id is None:
             raise ValueError("GITHUB_INSTALLATION_ID is not configured.")
 
-        app_jwt = generate_app_jwt()
+        return settings.github_installation_id
 
-        url = f"{GITHUB_API_URL}/app/installations/{settings.github_installation_id}/access_tokens"
+    @staticmethod
+    async def _request_installation_token(
+        installation_id: int,
+        app_jwt: str,
+    ) -> httpx.Response:
+        """Request an installation access token from GitHub."""
+
+        url = f"{GITHUB_API_URL}/app/installations/{installation_id}/access_tokens"
 
         headers = {
             "Accept": "application/vnd.github+json",
@@ -61,12 +87,21 @@ class GitHubInstallationTokenManager:
 
         except httpx.HTTPStatusError as exc:
             raise RuntimeError(
-                f"GitHub rejected the installation token request "
+                "GitHub rejected the installation token request "
                 f"with status {exc.response.status_code}."
             ) from exc
 
         except httpx.RequestError as exc:
             raise RuntimeError("Could not communicate with the GitHub API.") from exc
+
+        return response
+
+    @classmethod
+    def _parse_token_response(
+        cls,
+        response: httpx.Response,
+    ) -> tuple[str, datetime]:
+        """Validate and extract the token and expiration from GitHub's response."""
 
         try:
             data = response.json()
@@ -85,6 +120,14 @@ class GitHubInstallationTokenManager:
         if not isinstance(expires_at, str) or not expires_at:
             raise RuntimeError("GitHub returned an invalid token expiration timestamp.")
 
+        parsed_expiration = cls._parse_expiration(expires_at)
+
+        return access_token, parsed_expiration
+
+    @staticmethod
+    def _parse_expiration(expires_at: str) -> datetime:
+        """Parse and validate the token expiration timestamp."""
+
         try:
             parsed_expiration = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
         except ValueError as exc:
@@ -93,10 +136,7 @@ class GitHubInstallationTokenManager:
         if parsed_expiration.tzinfo is None:
             raise RuntimeError("GitHub returned a timezone-naive token expiration timestamp.")
 
-        self._access_token = access_token
-        self._expires_at = parsed_expiration
-
-        return self._access_token
+        return parsed_expiration
 
     def invalidate_access_token(self) -> None:
         """Invalidate the cached installation access token."""
