@@ -182,12 +182,9 @@ Webhook providers may retry deliveries, and operators can manually redeliver an 
 The service uses PostgreSQL's atomic insert operation:
 
 ```python
-insert(WebhookDelivery) \
-    .values(...) \
-    .on_conflict_do_nothing(
-        index_elements=[WebhookDelivery.delivery_id]
-    ) \
-    .returning(WebhookDelivery.delivery_id)
+insert(WebhookDelivery).values(...).on_conflict_do_nothing(
+    index_elements=[WebhookDelivery.delivery_id]
+).returning(WebhookDelivery.delivery_id)
 ```
 
 - If the ID is new, PostgreSQL inserts the row and returns the ID. The service returns `True`.

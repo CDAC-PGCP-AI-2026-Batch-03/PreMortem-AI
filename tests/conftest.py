@@ -1,10 +1,13 @@
 """Shared fixtures for backend integration tests."""
 
 import pytest
+from dotenv import load_dotenv
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
 from app.main import create_app
+
+load_dotenv()
 
 
 @pytest.fixture
