@@ -405,3 +405,232 @@ async def test_refresh_token_failure_propagates(
     assert len(requests) == 1
     token_manager.get_access_token.assert_awaited_once()
     token_manager.refresh_access_token.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_get_pull_request_success(mock_github_client):
+    client, _, requests, install_handler = mock_github_client
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "id": 987654,
+                "number": 15,
+                "title": "Update inventory reservation",
+                "state": "open",
+            },
+        )
+
+    install_handler(handler)
+
+    result = await client.get_pull_request(
+        "premortem-ai",
+        "inventory-service",
+        15,
+    )
+
+    assert result["id"] == 987654
+    assert result["number"] == 15
+    assert result["title"] == "Update inventory reservation"
+
+    assert requests[0].url.path == ("/repos/premortem-ai/inventory-service/pulls/15")
+
+
+@pytest.mark.anyio
+async def test_get_pull_request_files_success(mock_github_client):
+    client, _, requests, install_handler = mock_github_client
+
+    files = [
+        {
+            "filename": "app/services/inventory.py",
+            "status": "modified",
+            "additions": 5,
+            "deletions": 2,
+            "changes": 7,
+            "patch": "@@ -1,2 +1,5 @@\n-old\n+new",
+        },
+        {
+            "filename": "app/models/product.py",
+            "status": "added",
+            "additions": 10,
+            "deletions": 0,
+            "changes": 10,
+            "patch": "@@ -0,0 +1,10 @@\n+new file",
+        },
+    ]
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json=files)
+
+    install_handler(handler)
+
+    result = await client.get_pull_request_files(
+        "premortem-ai",
+        "inventory-service",
+        15,
+    )
+
+    assert len(result) == 2
+    assert result[0]["status"] == "modified"
+    assert result[0]["additions"] == 5
+    assert result[0]["deletions"] == 2
+    assert result[0]["patch"] == files[0]["patch"]
+
+    assert result[1]["status"] == "added"
+    assert result[1]["patch"] == files[1]["patch"]
+
+
+@pytest.mark.anyio
+async def test_get_pull_request_commits_success(mock_github_client):
+    client, _, requests, install_handler = mock_github_client
+
+    commits = [
+        {
+            "sha": "abc123",
+            "commit": {
+                "message": "Add inventory validation",
+            },
+        },
+        {
+            "sha": "def456",
+            "commit": {
+                "message": "Fix reservation logic",
+            },
+        },
+    ]
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json=commits)
+
+    install_handler(handler)
+
+    result = await client.get_pull_request_commits(
+        "premortem-ai",
+        "inventory-service",
+        15,
+    )
+
+    assert len(result) == 2
+    assert result[0]["sha"] == "abc123"
+    assert result[1]["sha"] == "def456"
+
+
+@pytest.mark.anyio
+async def test_get_pull_request_files_handles_pagination(
+    mock_github_client,
+):
+    client, _, requests, install_handler = mock_github_client
+
+    def handler(request):
+        requests.append(request)
+
+        if request.url.params.get("page") == "2":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "filename": "app/models/product.py",
+                        "status": "added",
+                        "additions": 10,
+                        "deletions": 0,
+                        "changes": 10,
+                    }
+                ],
+            )
+
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "filename": "app/services/inventory.py",
+                    "status": "modified",
+                    "additions": 5,
+                    "deletions": 2,
+                    "changes": 7,
+                }
+            ],
+            headers={
+                "Link": (
+                    "<https://api.github.com/repos/premortem-ai/"
+                    "inventory-service/pulls/15/files"
+                    '?per_page=100&page=2>; rel="next"'
+                )
+            },
+        )
+
+    install_handler(handler)
+
+    result = await client.get_pull_request_files(
+        "premortem-ai",
+        "inventory-service",
+        15,
+    )
+
+    assert len(result) == 2
+
+    assert result[0]["filename"] == "app/services/inventory.py"
+    assert result[1]["filename"] == "app/models/product.py"
+
+    assert len(requests) == 2
+    assert requests[0].url.params["per_page"] == "100"
+    assert requests[1].url.params["page"] == "2"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "pull_number",
+    [0, -1, True, "15"],
+)
+async def test_invalid_pull_request_number_raises_value_error(
+    mock_github_client,
+    pull_number,
+):
+    client, token_manager, requests, _ = mock_github_client
+
+    with pytest.raises(
+        ValueError,
+        match="Pull Request number must be a positive integer",
+    ):
+        await client.get_pull_request(
+            "premortem-ai",
+            "inventory-service",
+            pull_number,
+        )
+
+    assert requests == []
+    token_manager.get_access_token.assert_not_awaited()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("owner", "repo"),
+    [
+        ("", "inventory-service"),
+        ("premortem-ai", ""),
+        ("   ", "inventory-service"),
+        ("premortem-ai", "   "),
+    ],
+)
+async def test_invalid_pull_request_repository_fields(
+    mock_github_client,
+    owner,
+    repo,
+):
+    client, token_manager, requests, _ = mock_github_client
+
+    with pytest.raises(
+        ValueError,
+        match="Repository owner and name are required",
+    ):
+        await client.get_pull_request(
+            owner,
+            repo,
+            15,
+        )
+
+    assert requests == []
+    token_manager.get_access_token.assert_not_awaited()

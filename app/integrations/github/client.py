@@ -1,7 +1,7 @@
 """GitHub REST API client for PreMortem AI."""
 
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import httpx
 
@@ -105,30 +105,25 @@ class GitHubClient:
             status_code=status_code,
         ) from exc
 
-    def _parse_response(
-        self,
-        response: httpx.Response,
-    ) -> dict[str, Any]:
-        """Parse and validate the GitHub API JSON response."""
+    def _parse_response(self, response: httpx.Response) -> Any:
+        """Parse and validate a GitHub API JSON response."""
 
         try:
             data = response.json()
         except ValueError as exc:
             raise GitHubAPIError("GitHub returned an invalid JSON response.") from exc
 
-        if not isinstance(data, dict):
+        if not isinstance(data, (dict, list)):
             raise GitHubAPIError("GitHub returned an unexpected response format.")
 
         return data
 
-    async def _request(
+    async def _request_response(
         self,
         method: str,
-        endpoint: str,
-    ) -> dict[str, Any]:
-        """Execute an authenticated GitHub API request."""
-
-        url = f"{GITHUB_API_URL}{endpoint}"
+        url: str,
+    ) -> httpx.Response:
+        """Execute an authenticated request and return the HTTP response."""
 
         for attempt in range(2):
             access_token = await self._get_access_token(attempt)
@@ -148,12 +143,29 @@ class GitHubClient:
             except httpx.RequestError as exc:
                 raise GitHubAPIError("Could not communicate with the GitHub API.") from exc
 
-            return self._parse_response(response)
+            return response
 
         raise GitHubAPIError(
             "GitHub authentication failed.",
             status_code=401,
         )
+
+    async def _request(
+        self,
+        method: str,
+        endpoint: str,
+    ) -> dict[str, Any]:
+        """Execute a request expecting a dictionary response."""
+
+        url = f"{GITHUB_API_URL}{endpoint}"
+
+        response = await self._request_response(method, url)
+        data = self._parse_response(response)
+
+        if not isinstance(data, dict):
+            raise GitHubAPIError("GitHub returned an unexpected response format.")
+
+        return data
 
     async def get_repository(
         self,
@@ -168,3 +180,93 @@ class GitHubClient:
         endpoint = f"/repos/{quote(owner, safe='')}/{quote(repo, safe='')}"
 
         return await self._request("GET", endpoint)
+
+    async def get_pull_request(
+        self,
+        owner: str,
+        repo: str,
+        pull_number: int,
+    ) -> dict[str, Any]:
+        """Retrieve metadata for a GitHub Pull Request."""
+
+        self._validate_pull_request_request(owner, repo, pull_number)
+
+        endpoint = f"/repos/{quote(owner, safe='')}/{quote(repo, safe='')}/pulls/{pull_number}"
+
+        return await self._request("GET", endpoint)
+
+    async def get_pull_request_files(
+        self,
+        owner: str,
+        repo: str,
+        pull_number: int,
+    ) -> list[dict[str, Any]]:
+        """Retrieve all files changed in a Pull Request."""
+
+        self._validate_pull_request_request(owner, repo, pull_number)
+
+        endpoint = (
+            f"/repos/{quote(owner, safe='')}/{quote(repo, safe='')}/pulls/{pull_number}/files"
+        )
+
+        return await self._get_paginated(endpoint)
+
+    async def get_pull_request_commits(
+        self,
+        owner: str,
+        repo: str,
+        pull_number: int,
+    ) -> list[dict[str, Any]]:
+        """Retrieve all commits associated with a Pull Request."""
+
+        self._validate_pull_request_request(owner, repo, pull_number)
+
+        endpoint = (
+            f"/repos/{quote(owner, safe='')}/{quote(repo, safe='')}/pulls/{pull_number}/commits"
+        )
+
+        return await self._get_paginated(endpoint)
+
+    @staticmethod
+    def _validate_pull_request_request(
+        owner: str,
+        repo: str,
+        pull_number: int,
+    ) -> None:
+        """Validate Pull Request API request parameters."""
+
+        if not owner.strip() or not repo.strip():
+            raise ValueError("Repository owner and name are required.")
+
+        if isinstance(pull_number, bool) or not isinstance(pull_number, int) or pull_number <= 0:
+            raise ValueError("Pull Request number must be a positive integer.")
+
+    async def _get_paginated(
+        self,
+        endpoint: str,
+    ) -> list[dict[str, Any]]:
+        """Retrieve all pages from a GitHub API endpoint."""
+
+        url = f"{GITHUB_API_URL}{endpoint}"
+
+        separator = "&" if "?" in url else "?"
+        url = f"{url}{separator}{urlencode({'per_page': 100})}"
+
+        results: list[dict[str, Any]] = []
+
+        while url:
+            response = await self._request_response("GET", url)
+            data = self._parse_response(response)
+
+            if not isinstance(data, list):
+                raise GitHubAPIError("GitHub returned an unexpected paginated response.")
+
+            if not all(isinstance(item, dict) for item in data):
+                raise GitHubAPIError("GitHub returned invalid items in a paginated response.")
+
+            results.extend(data)
+
+            next_page = response.links.get("next")
+            url = next_page["url"] if next_page else ""
+
+        return results
