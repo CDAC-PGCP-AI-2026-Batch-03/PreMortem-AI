@@ -170,6 +170,33 @@ class PullRequestRepository:
             )
 
     @staticmethod
+    def _build_commit_model(commit) -> PullRequestCommit:
+        """Build a database model from a GitHub commit."""
+
+        details = commit.commit
+        author = details.author
+        committer = details.committer
+
+        github_author = PullRequestRepository._get_github_user_details(commit.author)
+        github_committer = PullRequestRepository._get_github_user_details(commit.committer)
+
+        return PullRequestCommit(
+            sha=commit.sha,
+            message=details.message,
+            html_url=commit.html_url,
+            author_name=author.name if author else None,
+            author_email=author.email if author else None,
+            author_date=author.date if author else None,
+            committer_name=committer.name if committer else None,
+            committer_email=committer.email if committer else None,
+            committer_date=committer.date if committer else None,
+            github_author_login=github_author["login"],
+            github_author_id=github_author["id"],
+            github_committer_login=github_committer["login"],
+            github_committer_id=github_committer["id"],
+        )
+
+    @staticmethod
     def _save_commits(
         revision: PullRequestRevision,
         data: GitHubPullRequestData,
@@ -177,24 +204,19 @@ class PullRequestRepository:
         """Save commits associated with a revision."""
 
         for commit in data.commits:
-            details = commit.commit
-            author = details.author
-            committer = details.committer
+            revision.commits.append(PullRequestRepository._build_commit_model(commit))
 
-            revision.commits.append(
-                PullRequestCommit(
-                    sha=commit.sha,
-                    message=details.message,
-                    html_url=commit.html_url,
-                    author_name=author.name if author else None,
-                    author_email=author.email if author else None,
-                    author_date=author.date if author else None,
-                    committer_name=committer.name if committer else None,
-                    committer_email=committer.email if committer else None,
-                    committer_date=committer.date if committer else None,
-                    github_author_login=(commit.author.login if commit.author else None),
-                    github_author_id=(commit.author.id if commit.author else None),
-                    github_committer_login=(commit.committer.login if commit.committer else None),
-                    github_committer_id=(commit.committer.id if commit.committer else None),
-                )
-            )
+    @staticmethod
+    def _get_github_user_details(user) -> dict:
+        """Extract GitHub user details."""
+
+        if user is None:
+            return {
+                "login": None,
+                "id": None,
+            }
+
+        return {
+            "login": user.login,
+            "id": user.id,
+        }

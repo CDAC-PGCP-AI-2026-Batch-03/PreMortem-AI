@@ -7,12 +7,19 @@ from types import SimpleNamespace
 import pytest
 from pydantic import SecretStr
 
+from app.db.session import get_db
+
 WEBHOOK_SECRET = "test-webhook-secret"
 
 
 @pytest.fixture
 def configured_webhook_client(backend_client, backend_app, monkeypatch):
     """Configure the webhook endpoint with isolated dependencies."""
+
+    def override_get_db():
+        yield None
+
+    backend_app.dependency_overrides[get_db] = override_get_db
     backend_app.state.settings.github_webhook_secret = SecretStr(WEBHOOK_SECRET)
 
     monkeypatch.setattr(
