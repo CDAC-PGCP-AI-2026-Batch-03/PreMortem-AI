@@ -1,5 +1,8 @@
 """Database operations for GitHub webhook delivery tracking."""
 
+from typing import Literal
+
+from sqlalchemy import update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.db.models import WebhookDelivery
@@ -8,9 +11,11 @@ from app.schemas.github_webhook import GitHubPullRequestEvent
 
 
 def register_webhook_delivery(event: GitHubPullRequestEvent) -> bool:
-    """Register a webhook delivery.
+    """Register a new delivery or reclaim a previously failed delivery.
 
-    Returns True for a new delivery and False for a duplicate.
+    Returns:
+        True: The delivery is new or was previously failed and can be retried.
+        False: The delivery is already received, processing, or completed.
     """
 
     statement = (
@@ -25,7 +30,11 @@ def register_webhook_delivery(event: GitHubPullRequestEvent) -> bool:
             installation_id=event.installation_id,
             status="received",
         )
-        .on_conflict_do_nothing(index_elements=[WebhookDelivery.delivery_id])
+        .on_conflict_do_update(
+            index_elements=[WebhookDelivery.delivery_id],
+            set_={"status": "received"},
+            where=WebhookDelivery.status == "failed",
+        )
         .returning(WebhookDelivery.delivery_id)
     )
 
@@ -36,3 +45,75 @@ def register_webhook_delivery(event: GitHubPullRequestEvent) -> bool:
         session.commit()
 
     return registered_id is not None
+
+
+DeliveryStatus = Literal["received", "processing", "completed", "failed"]
+
+_ALLOWED_TRANSITIONS = {
+    ("received", "processing"),
+    ("processing", "completed"),
+    ("processing", "failed"),
+}
+
+
+def transition_webhook_delivery(
+    delivery_id: str,
+    expected_status: DeliveryStatus,
+    new_status: DeliveryStatus,
+) -> bool:
+    """Atomically transition a webhook delivery to a new status.
+
+    Returns True if the transition succeeded, False if the delivery
+    was missing or its current status did not match expected_status.
+    """
+
+    if (expected_status, new_status) not in _ALLOWED_TRANSITIONS:
+        raise ValueError(f"Invalid webhook delivery transition: {expected_status} -> {new_status}")
+
+    statement = (
+        update(WebhookDelivery)
+        .where(
+            WebhookDelivery.delivery_id == delivery_id,
+            WebhookDelivery.status == expected_status,
+        )
+        .values(status=new_status)
+        .returning(WebhookDelivery.delivery_id)
+    )
+
+    session_factory = get_session_factory()
+
+    with session_factory() as session:
+        updated_id = session.execute(statement).scalar_one_or_none()
+        session.commit()
+
+    return updated_id is not None
+
+
+def mark_webhook_delivery_processing(delivery_id: str) -> bool:
+    """Mark a received delivery as processing."""
+
+    return transition_webhook_delivery(
+        delivery_id,
+        expected_status="received",
+        new_status="processing",
+    )
+
+
+def mark_webhook_delivery_completed(delivery_id: str) -> bool:
+    """Mark a processing delivery as completed."""
+
+    return transition_webhook_delivery(
+        delivery_id,
+        expected_status="processing",
+        new_status="completed",
+    )
+
+
+def mark_webhook_delivery_failed(delivery_id: str) -> bool:
+    """Mark a processing delivery as failed."""
+
+    return transition_webhook_delivery(
+        delivery_id,
+        expected_status="processing",
+        new_status="failed",
+    )

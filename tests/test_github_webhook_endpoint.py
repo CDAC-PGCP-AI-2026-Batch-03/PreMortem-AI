@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+from types import SimpleNamespace
 
 import pytest
 from pydantic import SecretStr
@@ -11,12 +12,42 @@ WEBHOOK_SECRET = "test-webhook-secret"
 
 @pytest.fixture
 def configured_webhook_client(backend_client, backend_app, monkeypatch):
-    """Configure the webhook endpoint with an isolated delivery service."""
+    """Configure the webhook endpoint with isolated dependencies."""
     backend_app.state.settings.github_webhook_secret = SecretStr(WEBHOOK_SECRET)
 
     monkeypatch.setattr(
         "app.api.routes.webhooks.register_webhook_delivery",
         lambda event: True,
+    )
+
+    monkeypatch.setattr(
+        "app.api.routes.webhooks.mark_webhook_delivery_processing",
+        lambda delivery_id: True,
+    )
+
+    monkeypatch.setattr(
+        "app.api.routes.webhooks.mark_webhook_delivery_completed",
+        lambda delivery_id: True,
+    )
+
+    monkeypatch.setattr(
+        "app.api.routes.webhooks.mark_webhook_delivery_failed",
+        lambda delivery_id: True,
+    )
+
+    class MockPullRequestService:
+        def __init__(self, db, github_client=None):
+            pass
+
+        async def retrieve_and_persist_pull_request(self, event):
+            return SimpleNamespace(
+                changed_files=[],
+                commits=[],
+            )
+
+    monkeypatch.setattr(
+        "app.api.routes.webhooks.PullRequestService",
+        MockPullRequestService,
     )
 
     return backend_client
@@ -203,3 +234,123 @@ def test_duplicate_webhook_is_ignored(
     assert response.json()["status"] == "duplicate"
     assert response.json()["reason"] == "duplicate_delivery"
     assert response.json()["delivery_id"] == "test-delivery-123"
+
+
+def test_failed_pull_request_persistence_marks_delivery_failed(
+    configured_webhook_client,
+    valid_payload,
+    monkeypatch,
+):
+    """A failed retrieval should mark the delivery as failed."""
+
+    failed_deliveries = []
+
+    class FailingPullRequestService:
+        def __init__(self, db, github_client=None):
+            pass
+
+        async def retrieve_and_persist_pull_request(self, event):
+            raise RuntimeError("Simulated GitHub persistence failure")
+
+    monkeypatch.setattr(
+        "app.api.routes.webhooks.PullRequestService",
+        FailingPullRequestService,
+    )
+
+    monkeypatch.setattr(
+        "app.api.routes.webhooks.mark_webhook_delivery_failed",
+        lambda delivery_id: failed_deliveries.append(delivery_id) or True,
+    )
+
+    response = configured_webhook_client.post(
+        "/api/v1/webhooks/github",
+        content=valid_payload,
+        headers=make_headers(valid_payload),
+    )
+
+    assert response.status_code == 500
+    assert failed_deliveries == ["test-delivery-123"]
+
+
+def test_pull_request_persistence_precedes_delivery_completion(
+    configured_webhook_client,
+    valid_payload,
+    monkeypatch,
+):
+    """The delivery must be completed only after successful persistence."""
+
+    execution_order = []
+
+    class TrackingPullRequestService:
+        def __init__(self, db, github_client=None):
+            pass
+
+        async def retrieve_and_persist_pull_request(self, event):
+            execution_order.append("persisted")
+            return SimpleNamespace(
+                changed_files=[],
+                commits=[],
+            )
+
+    monkeypatch.setattr(
+        "app.api.routes.webhooks.PullRequestService",
+        TrackingPullRequestService,
+    )
+
+    monkeypatch.setattr(
+        "app.api.routes.webhooks.mark_webhook_delivery_completed",
+        lambda delivery_id: execution_order.append("completed") or True,
+    )
+
+    response = configured_webhook_client.post(
+        "/api/v1/webhooks/github",
+        content=valid_payload,
+        headers=make_headers(valid_payload),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "accepted"
+    assert execution_order == ["persisted", "completed"]
+
+
+def test_failed_persistence_does_not_mark_delivery_completed(
+    configured_webhook_client,
+    valid_payload,
+    monkeypatch,
+):
+    """A persistence failure must mark the delivery failed, not completed."""
+
+    failed_deliveries = []
+    completed_deliveries = []
+
+    class FailingPullRequestService:
+        def __init__(self, db, github_client=None):
+            pass
+
+        async def retrieve_and_persist_pull_request(self, event):
+            raise RuntimeError("Simulated database persistence failure")
+
+    monkeypatch.setattr(
+        "app.api.routes.webhooks.PullRequestService",
+        FailingPullRequestService,
+    )
+
+    monkeypatch.setattr(
+        "app.api.routes.webhooks.mark_webhook_delivery_failed",
+        lambda delivery_id: failed_deliveries.append(delivery_id) or True,
+    )
+
+    monkeypatch.setattr(
+        "app.api.routes.webhooks.mark_webhook_delivery_completed",
+        lambda delivery_id: completed_deliveries.append(delivery_id) or True,
+    )
+
+    response = configured_webhook_client.post(
+        "/api/v1/webhooks/github",
+        content=valid_payload,
+        headers=make_headers(valid_payload),
+    )
+
+    assert response.status_code == 500
+    assert failed_deliveries == ["test-delivery-123"]
+    assert completed_deliveries == []
