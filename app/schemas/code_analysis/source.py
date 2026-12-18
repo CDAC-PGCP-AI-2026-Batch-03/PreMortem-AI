@@ -1,14 +1,17 @@
-﻿from typing import Any, Optional
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
 from .enums import SupportedLanguage
+
 
 class SourceLocation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     file_path: str
     start_line: int = Field(..., ge=1)
     end_line: int = Field(..., ge=1)
-    start_column: Optional[int] = Field(default=None, ge=0)
-    end_column: Optional[int] = Field(default=None, ge=0)
+    start_column: int | None = Field(default=None, ge=0)
+    end_column: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def validate_bounds(self) -> "SourceLocation":
@@ -16,13 +19,15 @@ class SourceLocation(BaseModel):
             raise ValueError("end_line must be >= start_line")
         return self
 
+
 class FileMetadata(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    line_count: Optional[int] = Field(default=None, ge=0)
-    byte_size: Optional[int] = Field(default=None, ge=0)
+    line_count: int | None = Field(default=None, ge=0)
+    byte_size: int | None = Field(default=None, ge=0)
     encoding: str = "utf-8"
-    is_test_file: Optional[bool] = None
+    is_test_file: bool | None = None
     extra: dict[str, Any] = Field(default_factory=dict)
+
 
 class SourceFile(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -31,8 +36,8 @@ class SourceFile(BaseModel):
     commit_sha: str = Field(..., min_length=7)
     file_path: str
     language: SupportedLanguage = SupportedLanguage.UNKNOWN
-    content: Optional[str] = None
-    content_ref: Optional[str] = None
+    content: str | None = None
+    content_ref: str | None = None
     metadata: FileMetadata = Field(default_factory=FileMetadata)
 
     @model_validator(mode="after")

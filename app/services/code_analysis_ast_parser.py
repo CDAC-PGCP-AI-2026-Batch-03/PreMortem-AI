@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import ast
 from typing import Protocol
@@ -55,7 +55,9 @@ def _extract_calls(body: list[ast.stmt], file_path: str) -> list[FunctionCall]:
     return calls
 
 
-def _build_signature(args: ast.arguments, *, returns: ast.AST | None, is_async: bool) -> FunctionSignature:
+def _build_signature(
+    args: ast.arguments, *, returns: ast.AST | None, is_async: bool
+) -> FunctionSignature:
     params: list[Parameter] = []
 
     pos_args = list(args.posonlyargs) + list(args.args)
@@ -81,7 +83,7 @@ def _build_signature(args: ast.arguments, *, returns: ast.AST | None, is_async: 
             )
         )
 
-    for arg, kw_default in zip(args.kwonlyargs, args.kw_defaults):
+    for arg, kw_default in zip(args.kwonlyargs, args.kw_defaults, strict=False):
         params.append(
             Parameter(
                 name=arg.arg,
@@ -118,7 +120,9 @@ def _build_function(
     return FunctionStructure(
         name=node.name,
         qualified_name=qualified_name,
-        signature=_build_signature(node.args, returns=node.returns, is_async=isinstance(node, ast.AsyncFunctionDef)),
+        signature=_build_signature(
+            node.args, returns=node.returns, is_async=isinstance(node, ast.AsyncFunctionDef)
+        ),
         decorators=decorators,
         docstring=ast.get_docstring(node),
         calls=_extract_calls(node.body, file_path),
@@ -244,4 +248,3 @@ def build_default_parser_registry() -> AstParserRegistry:
     registry = AstParserRegistry()
     registry.register(SupportedLanguage.PYTHON, PythonAstParser())
     return registry
-

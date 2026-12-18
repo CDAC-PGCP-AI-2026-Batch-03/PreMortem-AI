@@ -1,4 +1,4 @@
-﻿from .changes import CodeChange, Evidence
+from .changes import CodeChange, Evidence
 from .enums import AnalysisStatus, ChangeType, DiagnosticSeverity, SupportedLanguage, SymbolKind
 from .result import AnalysisDiagnostic, AnalysisResult
 from .source import FileMetadata, SourceFile, SourceLocation

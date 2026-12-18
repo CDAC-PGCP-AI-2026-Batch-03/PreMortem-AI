@@ -26,7 +26,9 @@ def is_test_path(file_path: str) -> bool:
         "tests" in parts
         or "test" in parts
         or name.startswith("test_")
-        or name.endswith(("_test.py", ".spec.ts", ".test.ts", ".spec.js", ".test.js", "test.java", "_test.go"))
+        or name.endswith(
+            ("_test.py", ".spec.ts", ".test.ts", ".spec.js", ".test.js", "test.java", "_test.go")
+        )
     )
 
 

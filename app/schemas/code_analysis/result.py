@@ -1,19 +1,22 @@
-﻿from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
+
 from pydantic import BaseModel, ConfigDict, Field
+
 from .changes import CodeChange, Evidence
 from .enums import AnalysisStatus, DiagnosticSeverity
 from .source import SourceFile, SourceLocation
 from .structure import ModuleStructure
+
 
 class AnalysisDiagnostic(BaseModel):
     model_config = ConfigDict(extra="forbid")
     severity: DiagnosticSeverity
     message: str
     stage: str
-    file_path: Optional[str] = None
-    location: Optional[SourceLocation] = None
-    evidence: Optional[Evidence] = None
+    file_path: str | None = None
+    location: SourceLocation | None = None
+    evidence: Evidence | None = None
+
 
 class AnalysisResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -26,4 +29,4 @@ class AnalysisResult(BaseModel):
     structures: list[ModuleStructure] = Field(default_factory=list)
     changes: list[CodeChange] = Field(default_factory=list)
     diagnostics: list[AnalysisDiagnostic] = Field(default_factory=list)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

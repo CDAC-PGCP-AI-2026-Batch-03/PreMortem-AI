@@ -1,4 +1,4 @@
-﻿from app.schemas.code_analysis import FileMetadata, SourceFile, SupportedLanguage
+from app.schemas.code_analysis import FileMetadata, SourceFile, SupportedLanguage
 from app.services.code_analysis_ast_parser import build_default_parser_registry
 
 
@@ -41,7 +41,9 @@ def test_python_parser_extracts_classes_methods_functions_and_imports():
 
 def test_python_parser_syntax_error_returns_empty_structure():
     registry = build_default_parser_registry()
-    parsed = registry.parse(_make_source("app/broken.py", SupportedLanguage.PYTHON, "def broken(:\n"))
+    parsed = registry.parse(
+        _make_source("app/broken.py", SupportedLanguage.PYTHON, "def broken(:\n")
+    )
 
     assert parsed.classes == []
     assert parsed.functions == []
@@ -55,6 +57,8 @@ def test_fallback_for_missing_content_and_unsupported_language():
     assert ref_only.functions == []
     assert ref_only.commit_sha == "deadbeef"
 
-    ts_file = registry.parse(_make_source("web/index.ts", SupportedLanguage.TYPESCRIPT, "export const x = 1;"))
+    ts_file = registry.parse(
+        _make_source("web/index.ts", SupportedLanguage.TYPESCRIPT, "export const x = 1;")
+    )
     assert ts_file.language == SupportedLanguage.TYPESCRIPT
     assert ts_file.functions == []

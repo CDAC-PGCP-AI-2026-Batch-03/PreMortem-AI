@@ -1,6 +1,7 @@
-﻿from enum import Enum
+from enum import StrEnum
 
-class SupportedLanguage(str, Enum):
+
+class SupportedLanguage(StrEnum):
     PYTHON = "python"
     JAVASCRIPT = "javascript"
     TYPESCRIPT = "typescript"
@@ -8,7 +9,8 @@ class SupportedLanguage(str, Enum):
     GO = "go"
     UNKNOWN = "unknown"
 
-class SymbolKind(str, Enum):
+
+class SymbolKind(StrEnum):
     MODULE = "module"
     FILE = "file"
     CLASS = "class"
@@ -18,18 +20,21 @@ class SymbolKind(str, Enum):
     CALL = "call"
     SIGNATURE = "signature"
 
-class ChangeType(str, Enum):
+
+class ChangeType(StrEnum):
     ADDED = "added"
     MODIFIED = "modified"
     DELETED = "deleted"
     UNCHANGED = "unchanged"
 
-class AnalysisStatus(str, Enum):
+
+class AnalysisStatus(StrEnum):
     PENDING = "pending"
     COMPLETED = "completed"
     PARTIAL = "partial"
     FAILED = "failed"
 
-class DiagnosticSeverity(str, Enum):
+
+class DiagnosticSeverity(StrEnum):
     WARNING = "warning"
     ERROR = "error"

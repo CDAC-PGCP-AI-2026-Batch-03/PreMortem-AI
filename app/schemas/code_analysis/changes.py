@@ -1,13 +1,17 @@
-﻿from typing import Any, Optional
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
+
 from .enums import ChangeType, SymbolKind
 from .source import SourceLocation
+
 
 class Evidence(BaseModel):
     model_config = ConfigDict(extra="forbid")
     description: str
-    location: Optional[SourceLocation] = None
-    snippet: Optional[str] = None
+    location: SourceLocation | None = None
+    snippet: str | None = None
+
 
 class CodeChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -15,8 +19,8 @@ class CodeChange(BaseModel):
     symbol_kind: SymbolKind
     symbol_name: str
     file_path: str
-    summary: Optional[str] = None
-    before_location: Optional[SourceLocation] = None
-    after_location: Optional[SourceLocation] = None
+    summary: str | None = None
+    before_location: SourceLocation | None = None
+    after_location: SourceLocation | None = None
     details: dict[str, Any] = Field(default_factory=dict)
     evidence: list[Evidence] = Field(default_factory=list)
