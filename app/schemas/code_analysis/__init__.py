@@ -1,5 +1,12 @@
-from .changes import CodeChange, Evidence
-from .enums import AnalysisStatus, ChangeType, DiagnosticSeverity, SupportedLanguage, SymbolKind
+from .changes import CodeChange, CodeElement, Evidence
+from .enums import (
+    AnalysisStatus,
+    ChangeType,
+    DiagnosticSeverity,
+    ParameterKind,
+    SupportedLanguage,
+    SymbolKind,
+)
 from .result import AnalysisDiagnostic, AnalysisResult
 from .source import FileMetadata, SourceFile, SourceLocation
 from .structure import (
@@ -7,6 +14,7 @@ from .structure import (
     FunctionCall,
     FunctionSignature,
     FunctionStructure,
+    ImportedName,
     ImportStatement,
     ModuleStructure,
     Parameter,
@@ -19,15 +27,18 @@ __all__ = [
     "ChangeType",
     "ClassStructure",
     "CodeChange",
+    "CodeElement",
     "DiagnosticSeverity",
     "Evidence",
     "FileMetadata",
     "FunctionCall",
     "FunctionSignature",
     "FunctionStructure",
+    "ImportedName",
     "ImportStatement",
     "ModuleStructure",
     "Parameter",
+    "ParameterKind",
     "SourceFile",
     "SourceLocation",
     "SupportedLanguage",

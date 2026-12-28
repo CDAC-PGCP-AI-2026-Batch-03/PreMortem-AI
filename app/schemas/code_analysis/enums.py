@@ -3,10 +3,6 @@ from enum import StrEnum
 
 class SupportedLanguage(StrEnum):
     PYTHON = "python"
-    JAVASCRIPT = "javascript"
-    TYPESCRIPT = "typescript"
-    JAVA = "java"
-    GO = "go"
     UNKNOWN = "unknown"
 
 
@@ -16,6 +12,7 @@ class SymbolKind(StrEnum):
     CLASS = "class"
     FUNCTION = "function"
     METHOD = "method"
+    PARAMETER = "parameter"
     IMPORT = "import"
     CALL = "call"
     SIGNATURE = "signature"
@@ -38,3 +35,11 @@ class AnalysisStatus(StrEnum):
 class DiagnosticSeverity(StrEnum):
     WARNING = "warning"
     ERROR = "error"
+
+
+class ParameterKind(StrEnum):
+    POSITIONAL_ONLY = "positional_only"
+    POSITIONAL_OR_KEYWORD = "positional_or_keyword"
+    KEYWORD_ONLY = "keyword_only"
+    VAR_POSITIONAL = "var_positional"
+    VAR_KEYWORD = "var_keyword"
