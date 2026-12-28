@@ -27,6 +27,35 @@ CodeElement = Annotated[
 ]
 
 
+def _validate_change_snapshots(
+    change_type: ChangeType,
+    before: CodeElement | None,
+    after: CodeElement | None,
+) -> None:
+    expected_snapshots = {
+        ChangeType.ADDED: (False, True),
+        ChangeType.MODIFIED: (True, True),
+        ChangeType.DELETED: (True, False),
+        ChangeType.UNCHANGED: (True, True),
+    }
+
+    error_messages = {
+        ChangeType.ADDED: (
+            "Added changes require an after snapshot and must not have a before snapshot."
+        ),
+        ChangeType.MODIFIED: ("Modified changes require both before and after snapshots."),
+        ChangeType.DELETED: (
+            "Deleted changes require a before snapshot and must not have an after snapshot."
+        ),
+        ChangeType.UNCHANGED: ("Unchanged changes require both before and after snapshots."),
+    }
+
+    actual_snapshots = (before is not None, after is not None)
+
+    if actual_snapshots != expected_snapshots[change_type]:
+        raise ValueError(error_messages[change_type])
+
+
 class Evidence(BaseModel):
     """Represents evidence supporting a detected code change."""
 
@@ -60,26 +89,9 @@ class CodeChange(BaseModel):
 
     @model_validator(mode="after")
     def validate_change_snapshots(self) -> "CodeChange":
-        if self.change_type == ChangeType.ADDED:
-            if self.before is not None or self.after is None:
-                raise ValueError(
-                    "Added changes require an after snapshot and must not have a before snapshot."
-                )
-
-        elif self.change_type == ChangeType.DELETED:
-            if self.before is None or self.after is not None:
-                raise ValueError(
-                    "Deleted changes require a before snapshot and must not have an after snapshot."
-                )
-
-        elif self.change_type in (
-            ChangeType.MODIFIED,
-            ChangeType.UNCHANGED,
-        ):
-            if self.before is None or self.after is None:
-                raise ValueError(
-                    f"{self.change_type.value.capitalize()} changes "
-                    "require both before and after snapshots."
-                )
-
+        _validate_change_snapshots(
+            self.change_type,
+            self.before,
+            self.after,
+        )
         return self
