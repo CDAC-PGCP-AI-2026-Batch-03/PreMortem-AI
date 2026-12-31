@@ -4,10 +4,12 @@ from .enums import (
     ChangeType,
     DiagnosticSeverity,
     ParameterKind,
+    SourceRetrievalStatus,
     SupportedLanguage,
     SymbolKind,
 )
 from .result import AnalysisDiagnostic, AnalysisResult
+from .retrieval import SourceRetrievalResult
 from .source import FileMetadata, SourceFile, SourceLocation
 from .structure import (
     ClassStructure,
@@ -43,4 +45,6 @@ __all__ = [
     "SourceLocation",
     "SupportedLanguage",
     "SymbolKind",
+    "SourceRetrievalResult",
+    "SourceRetrievalStatus",
 ]

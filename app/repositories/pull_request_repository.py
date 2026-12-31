@@ -112,6 +112,37 @@ class PullRequestRepository:
             self.db.rollback()
             raise
 
+    def get_pull_request_revision(
+        self,
+        repository_id: int,
+        pull_request_number: int,
+        base_sha: str,
+        head_sha: str,
+    ) -> PullRequestRevision | None:
+        """Retrieve a PR revision with its repository and changed files."""
+
+        statement = (
+            select(PullRequestRevision)
+            .join(PullRequest)
+            .where(
+                PullRequest.repository_id == repository_id,
+                PullRequest.number == pull_request_number,
+                PullRequestRevision.base_sha == base_sha,
+                PullRequestRevision.head_sha == head_sha,
+            )
+        )
+
+        revision = self.db.scalar(statement)
+
+        if revision is None:
+            return None
+
+        # Load the related data while the database session is available.
+        _ = revision.pull_request.repository
+        _ = revision.files
+
+        return revision
+
     @staticmethod
     def _update_pull_request_metadata(
         pull_request: PullRequest,

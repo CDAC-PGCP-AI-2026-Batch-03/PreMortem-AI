@@ -984,3 +984,58 @@ def test_empty_file_and_commit_snapshots_are_complete(
     assert revision.commits_complete is True
     assert files == []
     assert commits == []
+
+
+def test_get_pull_request_revision_returns_revision_with_files(
+    db_session,
+    github_repository,
+    pull_request_data,
+):
+    """Retrieve a revision with its repository and changed files."""
+
+    repository = PullRequestRepository(db_session)
+
+    saved_pr = repository.save_pull_request(
+        github_repository,
+        pull_request_data,
+    )
+
+    revision = repository.get_pull_request_revision(
+        repository_id=github_repository.id,
+        pull_request_number=saved_pr.number,
+        base_sha="a" * 40,
+        head_sha="b" * 40,
+    )
+
+    assert revision is not None
+    assert revision.base_sha == "a" * 40
+    assert revision.head_sha == "b" * 40
+    assert revision.pull_request.number == 42
+    assert revision.pull_request.repository.owner == "test-owner"
+    assert revision.pull_request.repository.name == "test-repository"
+    assert len(revision.files) == 1
+    assert revision.files[0].filename == "app/services/inventory.py"
+
+
+def test_get_pull_request_revision_returns_none_for_unknown_revision(
+    db_session,
+    github_repository,
+    pull_request_data,
+):
+    """Return None when the requested revision does not exist."""
+
+    repository = PullRequestRepository(db_session)
+
+    saved_pr = repository.save_pull_request(
+        github_repository,
+        pull_request_data,
+    )
+
+    revision = repository.get_pull_request_revision(
+        repository_id=github_repository.id,
+        pull_request_number=saved_pr.number,
+        base_sha="x" * 40,
+        head_sha="y" * 40,
+    )
+
+    assert revision is None

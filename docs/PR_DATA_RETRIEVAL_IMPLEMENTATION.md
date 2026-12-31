@@ -276,6 +276,67 @@ The webhook endpoint verifies the raw request body using the configured HMAC-SHA
 
 Supported PR actions in the normalizer are `opened`, `synchronize`, and `reopened`. Unsupported actions are ignored.
 
+### 4.9 Source code retrieval
+
+The Source Retrieval Service fetches the complete contents of changed files at the exact base and head commits of a persisted pull request revision.
+
+Unlike patch retrieval, this service obtains the full source file contents from GitHub. This provides downstream code-analysis components with the actual source needed for structural and semantic analysis.
+
+**Retrieval workflow**
+
+1. Receives the repository ID, PR number, base SHA, and head SHA.
+2. Retrieves the matching persisted PR revision using the repository, PR number, and exact SHA pair.
+3. Checks the `files_complete` flag. Retrieval is rejected if the changed-file snapshot is incomplete.
+4. Iterates over the persisted changed-file records.
+5. Fetches the required file versions using GitHub's Contents API and the exact commit SHA.
+6. Validates the returned content and constructs structured `SourceRetrievalResult` objects.
+
+**File-change handling**
+
+| GitHub file status | Base version | Head version |
+|---|---|---|
+| Added | Not required | New file |
+| Modified | Existing file | Updated file |
+| Removed | Existing file | Not required |
+| Renamed | Previous filename | New filename |
+
+Renamed files use `previous_filename` to retrieve the old version. If the previous filename is unavailable, the service retrieves the head version where possible and reports a partial result.
+
+**Source validation and error handling**
+
+- Maximum supported source file size: 1 MiB.
+- Binary files containing null bytes are skipped.
+- Files that cannot be decoded as UTF-8 are skipped.
+- Files with extensions other than `.py` are retrieved with `UNKNOWN` language classification.
+- GitHub HTTP errors, missing files, permission failures, rate limits, and server errors are reported in the structured result.
+- Retrieval can be complete, partial, failed, or skipped.
+
+Each result includes the file path, previous filename where applicable, change type, detected language, base/head commit SHAs, optional source objects, status, warnings, and errors.
+
+**Implementation files**
+
+- `app/services/source_retrieval_service.py` — orchestrates source retrieval and validates file contents.
+- `app/schemas/code_analysis/retrieval.py` — defines the structured retrieval result.
+- `app/schemas/code_analysis/source.py` — defines the source-file and metadata contracts.
+- `app/schemas/code_analysis/enums.py` — defines change types, supported languages, and retrieval statuses.
+- `app/integrations/github/client.py` — provides `get_file_contents()` for retrieving raw file bytes at a specified commit.
+- `app/repositories/pull_request_repository.py` — retrieves the persisted PR revision and its changed-file records.
+
+Source retrieval is kept separate from AST parsing and structural comparison. It provides validated source contents for downstream analysis components; it does not itself calculate code risk or produce a risk score.
+
+**Tests**
+
+Run the focused source retrieval tests:
+
+```powershell
+uv run pytest -v tests/test_source_retrieval_service.py
+```
+
+Run the complete project test suite:
+
+```powershell
+uv run pytest -v
+```
 ## 5. Database migrations
 
 The PR persistence schema is managed by Alembic migrations in `migrations/versions/`.
@@ -501,7 +562,14 @@ Observed database result:
 
 The CSV exports from PostgreSQL were also inspected. The PR, revision, file, and commit records had consistent foreign-key relationships and matched the retrieval counts.
 
-The project test suite and Ruff checks had passed earlier in the implementation workflow (the reported full suite result was 257 passing tests). The live test above specifically verifies direct GitHub retrieval and persistence.
+The project test suite and Ruff checks were run during implementation.
+
+- Full test suite: **289 passed, 14 skipped, 0 failed**.
+- The 14 skipped tests require `PREMORTEM_TEST_DATABASE_URL`, which was not configured for that test run.
+- Source retrieval service tests: **16 passed**.
+- Ruff checks and formatting checks passed for the source retrieval implementation and its tests.
+
+The live test above specifically verifies direct GitHub retrieval and persistence. It is separate from the automated source-retrieval tests.
 
 **Not verified by that live direct test:** an actual GitHub webhook delivery reaching the FastAPI endpoint. The webhook endpoint's automated tests are separate from the direct live retrieval test.
 
@@ -514,19 +582,26 @@ The project test suite and Ruff checks had passed earlier in the implementation 
 - The retrieval service currently obtains data from GitHub's REST API. It does not yet perform semantic code analysis or calculate a risk score.
 - The live test PR included generated `.pyc` files. These are test-repository hygiene issues, not a retrieval defect. Avoid committing `__pycache__/` and `*.pyc` files in normal source changes.
 - The direct test's `delivery_id` is only part of the normalized event object. Because the webhook endpoint was bypassed, that direct test did not register a row in the webhook-delivery tracking flow.
+- Source retrieval is limited to files of up to 1 MiB. Larger files are skipped.
+- Binary files and files that cannot be decoded as UTF-8 are not provided for source analysis.
+- Python (`.py`) files are currently classified as `PYTHON`; other extensions are classified as `UNKNOWN`.
+- Source retrieval requires a complete persisted changed-file snapshot (`files_complete=True`).
+- A renamed file without `previous_filename` cannot have its base version retrieved and is reported as a partial result when its head version is available.
+- Source retrieval returns structured source results; AST parsing, structural comparison, and risk scoring are separate downstream responsibilities.
 
 ## 11. Suggested next integration steps
 
-After this task is merged and deployed to the shared environment, the next stages can consume the stored PR snapshot:
+The PR metadata, changed-file snapshots, and source-code retrieval capabilities are now implemented. The next stages can consume these capabilities to perform deeper code analysis:
 
-1. Retrieve the PR and revision records from PostgreSQL.
-2. Read changed-file metadata and patches for code-change understanding.
-3. Resolve additional source context when a patch alone is insufficient.
-4. Connect changed files and symbols to the repository dependency graph.
-5. Retrieve relevant historical incidents and prior changes.
-6. Pass the gathered evidence to the analysis and risk-assessment components.
+1. Retrieve the persisted PR and revision records from PostgreSQL.
+2. Read changed-file metadata and patches to understand the changes.
+3. Use `SourceRetrievalService` to obtain complete source files at the exact base and head commits.
+4. Pass the retrieved source files to the code-analysis and AST parsing components.
+5. Connect changed files and symbols to the repository dependency graph.
+6. Retrieve relevant historical incidents and prior changes.
+7. Pass the gathered evidence to the analysis and risk-assessment components.
 
-These are downstream integration steps; they are not implemented by the PR retrieval task itself.
+These are downstream integration steps. Source retrieval itself is already implemented; semantic code analysis, dependency analysis, and risk scoring are separate responsibilities.
 
 ## 12. Quick reference: files to know
 
@@ -549,7 +624,14 @@ These are downstream integration steps; they are not implemented by the PR retri
 | `tests/test_github_pull_request_service.py` | Retrieval service tests |
 | `tests/test_pull_request_repository.py` | Persistence tests |
 | `tests/test_github_webhook_endpoint.py` | Webhook endpoint tests |
+| `app/services/source_retrieval_service.py` | Retrieves complete source files at exact base/head commits |
+| `app/schemas/code_analysis/retrieval.py` | Structured source retrieval result contract |
+| `app/schemas/code_analysis/source.py` | Source file and metadata contracts |
+| `app/schemas/code_analysis/enums.py` | Change types, supported languages, retrieval statuses |
+| `tests/test_source_retrieval_service.py` | Source retrieval service tests |
 
 ---
 
-**Summary:** GitHub webhooks notify PreMortem AI that a PR action occurred. The GitHub App authenticates REST API requests. `GitHubClient` retrieves the PR metadata, changed files/patches, and commits. `PullRequestService` validates that the data belongs to a stable base/head SHA snapshot. `PullRequestRepository` stores the PR and its revision data transactionally in PostgreSQL. This gives later PreMortem AI analysis components a durable, structured representation of code changes.
+**Summary:** GitHub webhooks notify PreMortem AI when a PR action occurs. The GitHub App authenticates REST API requests. `GitHubClient` retrieves PR metadata, changed files, patches, commits, and complete source-file contents at exact commit SHAs. `PullRequestService` validates the PR revision snapshot, while `SourceRetrievalService` retrieves the corresponding base and head source files. `PullRequestRepository` stores PR and revision metadata transactionally in PostgreSQL.
+
+Together, these components provide downstream code-analysis and risk-assessment components with structured PR change information and the source-code context needed for further analysis.

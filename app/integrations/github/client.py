@@ -42,11 +42,15 @@ class GitHubClient:
 
         return await self._token_manager.refresh_access_token()
 
-    def _build_headers(self, access_token: str) -> dict[str, str]:
+    def _build_headers(
+        self,
+        access_token: str,
+        accept: str = "application/vnd.github+json",
+    ) -> dict[str, str]:
         """Build authenticated GitHub API request headers."""
 
         return {
-            "Accept": "application/vnd.github+json",
+            "Accept": accept,
             "Authorization": f"Bearer {access_token}",
             "X-GitHub-Api-Version": GITHUB_API_VERSION,
             "User-Agent": "PreMortem-AI",
@@ -57,10 +61,11 @@ class GitHubClient:
         method: str,
         url: str,
         access_token: str,
+        accept: str = "application/vnd.github+json",
     ) -> httpx.Response:
         """Execute the HTTP request and validate its status."""
 
-        headers = self._build_headers(access_token)
+        headers = self._build_headers(access_token, accept)
 
         async with httpx.AsyncClient(
             timeout=15.0,
@@ -72,7 +77,6 @@ class GitHubClient:
                 headers=headers,
             )
             response.raise_for_status()
-
         return response
 
     def _should_retry_authentication(
@@ -122,6 +126,7 @@ class GitHubClient:
         self,
         method: str,
         url: str,
+        accept: str = "application/vnd.github+json",
     ) -> httpx.Response:
         """Execute an authenticated request and return the HTTP response."""
 
@@ -133,6 +138,7 @@ class GitHubClient:
                     method,
                     url,
                     access_token,
+                    accept,
                 )
             except httpx.HTTPStatusError as exc:
                 if self._should_retry_authentication(exc, attempt):
@@ -270,3 +276,39 @@ class GitHubClient:
             url = next_page["url"] if next_page else ""
 
         return results
+
+    async def get_file_contents(
+        self,
+        owner: str,
+        repo: str,
+        file_path: str,
+        commit_sha: str,
+    ) -> bytes:
+        """Retrieve the raw contents of a file at an exact Git commit."""
+
+        if not owner.strip() or not repo.strip():
+            raise ValueError("Repository owner and name are required.")
+
+        if not file_path.strip():
+            raise ValueError("File path is required.")
+
+        if not commit_sha.strip():
+            raise ValueError("Commit SHA is required.")
+
+        encoded_owner = quote(owner, safe="")
+        encoded_repo = quote(repo, safe="")
+        encoded_path = quote(file_path, safe="/")
+
+        query = urlencode({"ref": commit_sha})
+
+        endpoint = f"/repos/{encoded_owner}/{encoded_repo}/contents/{encoded_path}?{query}"
+
+        url = f"{GITHUB_API_URL}{endpoint}"
+
+        response = await self._request_response(
+            "GET",
+            url,
+            accept="application/vnd.github.raw+json",
+        )
+
+        return response.content
