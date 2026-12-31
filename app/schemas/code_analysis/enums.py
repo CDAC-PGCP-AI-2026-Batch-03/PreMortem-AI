@@ -43,3 +43,10 @@ class ParameterKind(StrEnum):
     KEYWORD_ONLY = "keyword_only"
     VAR_POSITIONAL = "var_positional"
     VAR_KEYWORD = "var_keyword"
+
+
+class SourceRetrievalStatus(StrEnum):
+    COMPLETE = "complete"
+    PARTIAL = "partial"
+    FAILED = "failed"
+    SKIPPED = "skipped"

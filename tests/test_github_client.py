@@ -634,3 +634,55 @@ async def test_invalid_pull_request_repository_fields(
 
     assert requests == []
     token_manager.get_access_token.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_get_file_contents_uses_exact_commit_sha(mock_github_client):
+    client, token_manager, requests, install_handler = mock_github_client
+
+    source = b"def calculate_price(price):\n    return price * 1.18\n"
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(
+            200,
+            content=source,
+        )
+
+    install_handler(handler)
+
+    result = await client.get_file_contents(
+        "premortem-ai",
+        "inventory-service",
+        "app/inventory.py",
+        "abc1234567890",
+    )
+
+    assert result == source
+    assert requests[0].url.params["ref"] == "abc1234567890"
+    assert requests[0].headers["Accept"] == "application/vnd.github.raw+json"
+
+    token_manager.get_access_token.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_get_file_contents_preserves_binary_bytes(mock_github_client):
+    client, _, _, install_handler = mock_github_client
+
+    binary_content = b"\x89PNG\r\n\x1a\n\x00\xff"
+
+    install_handler(
+        lambda request: httpx.Response(
+            200,
+            content=binary_content,
+        )
+    )
+
+    result = await client.get_file_contents(
+        "premortem-ai",
+        "inventory-service",
+        "assets/logo.png",
+        "def1234567890",
+    )
+
+    assert result == binary_content
