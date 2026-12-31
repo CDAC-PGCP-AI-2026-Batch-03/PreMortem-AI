@@ -76,6 +76,125 @@ class SourceRetrievalService:
 
         return results
 
+    @staticmethod
+    def _resolve_file_paths(changed_file):
+        """Determine the change type and source paths for a changed file."""
+
+        github_status = changed_file.status.lower()
+        filename = changed_file.filename
+        previous_filename = changed_file.previous_filename
+        warnings = []
+
+        if github_status == "added":
+            return ChangeType.ADDED, None, filename, warnings
+
+        if github_status == "removed":
+            return ChangeType.DELETED, filename, None, warnings
+
+        if github_status == "renamed":
+            if not previous_filename:
+                warnings.append(
+                    "GitHub marked this file as renamed but did not provide its previous filename."
+                )
+
+            return ChangeType.MODIFIED, previous_filename, filename, warnings
+
+        if github_status not in ("modified",):
+            warnings.append(
+                f"Unrecognized GitHub file status '{github_status}'. Treated as a modified file."
+            )
+
+        return ChangeType.MODIFIED, filename, filename, warnings
+
+    async def _retrieve_file_versions(
+        self,
+        repository_id: int,
+        pull_request_id: int,
+        owner: str,
+        repo: str,
+        base_path: str | None,
+        head_path: str | None,
+        base_sha: str,
+        head_sha: str,
+        is_rename_without_previous_path: bool,
+    ):
+        """Retrieve base and head versions of a changed file."""
+
+        if is_rename_without_previous_path:
+            head_source, head_error, head_skipped = await self._fetch_source(
+                owner=owner,
+                repo=repo,
+                repository_id=repository_id,
+                pull_request_id=pull_request_id,
+                file_path=head_path,
+                commit_sha=head_sha,
+            )
+
+            return (
+                None,
+                "The previous filename is unavailable for this rename.",
+                False,
+                head_source,
+                head_error,
+                head_skipped,
+            )
+
+        base_result, head_result = await asyncio.gather(
+            self._fetch_source(
+                owner=owner,
+                repo=repo,
+                repository_id=repository_id,
+                pull_request_id=pull_request_id,
+                file_path=base_path,
+                commit_sha=base_sha,
+            )
+            if base_path
+            else self._empty_source_result(),
+            self._fetch_source(
+                owner=owner,
+                repo=repo,
+                repository_id=repository_id,
+                pull_request_id=pull_request_id,
+                file_path=head_path,
+                commit_sha=head_sha,
+            )
+            if head_path
+            else self._empty_source_result(),
+        )
+
+        return (*base_result, *head_result)
+
+    @staticmethod
+    def _determine_retrieval_status(
+        base_path,
+        head_path,
+        base_source,
+        head_source,
+        base_skipped,
+        head_skipped,
+        is_rename_without_previous_path,
+    ):
+        """Determine the retrieval status based on retrieved source versions."""
+
+        expected_versions = int(base_path is not None) + int(head_path is not None)
+
+        if is_rename_without_previous_path:
+            expected_versions += 1
+
+        retrieved_versions = int(base_source is not None) + int(head_source is not None)
+        skipped_versions = int(base_skipped) + int(head_skipped)
+
+        if retrieved_versions == expected_versions:
+            return SourceRetrievalStatus.COMPLETE
+
+        if retrieved_versions > 0:
+            return SourceRetrievalStatus.PARTIAL
+
+        if skipped_versions == expected_versions:
+            return SourceRetrievalStatus.SKIPPED
+
+        return SourceRetrievalStatus.FAILED
+
     async def _retrieve_file(
         self,
         repository_id: int,
@@ -89,84 +208,31 @@ class SourceRetrievalService:
         """Retrieve the required base and head versions of one changed file."""
 
         github_status = changed_file.status.lower()
+
+        change_type, base_path, head_path, warnings = self._resolve_file_paths(changed_file)
+
         filename = changed_file.filename
         previous_filename = changed_file.previous_filename
-
-        warnings = []
         errors = []
 
-        if github_status == "added":
-            change_type = ChangeType.ADDED
-            base_path = None
-            head_path = filename
-
-        elif github_status == "removed":
-            change_type = ChangeType.DELETED
-            base_path = filename
-            head_path = None
-
-        elif github_status == "renamed":
-            change_type = ChangeType.MODIFIED
-            base_path = previous_filename
-            head_path = filename
-
-            if not base_path:
-                warnings.append(
-                    "GitHub marked this file as renamed but did not provide its previous filename."
-                )
-
-        elif github_status == "modified":
-            change_type = ChangeType.MODIFIED
-            base_path = filename
-            head_path = filename
-
-        else:
-            # Preserve the file in the output rather than silently dropping it.
-            change_type = ChangeType.MODIFIED
-            base_path = filename
-            head_path = filename
-            warnings.append(
-                f"Unrecognized GitHub file status '{github_status}'. Treated as a modified file."
-            )
-
-        if github_status == "renamed" and not base_path:
-            base_source = None
-            base_error = "The previous filename is unavailable for this rename."
-            head_source, head_error, head_skipped = await self._fetch_source(
-                owner=owner,
-                repo=repo,
-                repository_id=repository_id,
-                pull_request_id=pull_request_id,
-                file_path=head_path,
-                commit_sha=head_sha,
-            )
-            base_skipped = False
-        else:
-            base_result, head_result = await asyncio.gather(
-                self._fetch_source(
-                    owner=owner,
-                    repo=repo,
-                    repository_id=repository_id,
-                    pull_request_id=pull_request_id,
-                    file_path=base_path,
-                    commit_sha=base_sha,
-                )
-                if base_path
-                else self._empty_source_result(),
-                self._fetch_source(
-                    owner=owner,
-                    repo=repo,
-                    repository_id=repository_id,
-                    pull_request_id=pull_request_id,
-                    file_path=head_path,
-                    commit_sha=head_sha,
-                )
-                if head_path
-                else self._empty_source_result(),
-            )
-
-            base_source, base_error, base_skipped = base_result
-            head_source, head_error, head_skipped = head_result
+        (
+            base_source,
+            base_error,
+            base_skipped,
+            head_source,
+            head_error,
+            head_skipped,
+        ) = await self._retrieve_file_versions(
+            repository_id=repository_id,
+            pull_request_id=pull_request_id,
+            owner=owner,
+            repo=repo,
+            base_path=base_path,
+            head_path=head_path,
+            base_sha=base_sha,
+            head_sha=head_sha,
+            is_rename_without_previous_path=(github_status == "renamed" and not base_path),
+        )
 
         if base_error:
             errors.append(f"Base version: {base_error}")
@@ -180,21 +246,15 @@ class SourceRetrievalService:
         if head_skipped:
             warnings.append("Head version was skipped.")
 
-        expected_versions = int(base_path is not None) + int(head_path is not None)
-        if github_status == "renamed" and not base_path:
-            expected_versions += 1
-
-        retrieved_versions = int(base_source is not None) + int(head_source is not None)
-        skipped_versions = int(base_skipped) + int(head_skipped)
-
-        if retrieved_versions == expected_versions:
-            status = SourceRetrievalStatus.COMPLETE
-        elif retrieved_versions > 0:
-            status = SourceRetrievalStatus.PARTIAL
-        elif skipped_versions == expected_versions:
-            status = SourceRetrievalStatus.SKIPPED
-        else:
-            status = SourceRetrievalStatus.FAILED
+        status = self._determine_retrieval_status(
+            base_path=base_path,
+            head_path=head_path,
+            base_source=base_source,
+            head_source=head_source,
+            base_skipped=base_skipped,
+            head_skipped=head_skipped,
+            is_rename_without_previous_path=(github_status == "renamed" and not base_path),
+        )
 
         language_path = head_path or base_path or filename
 
@@ -215,6 +275,27 @@ class SourceRetrievalService:
     async def _empty_source_result(self):
         """Represent a file version that does not exist for this change type."""
         return None, None, False
+
+    @staticmethod
+    def _get_github_error_message(exc: GitHubAPIError, file_path: str, commit_sha: str) -> str:
+        """Convert a GitHub API exception into a readable error message."""
+
+        if exc.status_code == 404:
+            return f"File '{file_path}' was not found or is inaccessible at commit {commit_sha}."
+
+        if exc.status_code in (401, 403, 429):
+            return (
+                f"GitHub access was denied or rate-limited while retrieving "
+                f"'{file_path}' at commit {commit_sha}."
+            )
+
+        if exc.status_code is None or exc.status_code >= 500:
+            return f"GitHub was unavailable while retrieving '{file_path}' at commit {commit_sha}."
+
+        return (
+            f"GitHub returned HTTP {exc.status_code} while retrieving "
+            f"'{file_path}' at commit {commit_sha}."
+        )
 
     async def _fetch_source(
         self,
@@ -242,25 +323,11 @@ class SourceRetrievalService:
             )
 
         except GitHubAPIError as exc:
-            if exc.status_code == 404:
-                message = (
-                    f"File '{file_path}' was not found or is inaccessible at commit {commit_sha}."
-                )
-            elif exc.status_code in (401, 403, 429):
-                message = (
-                    f"GitHub access was denied or rate-limited while retrieving "
-                    f"'{file_path}' at commit {commit_sha}."
-                )
-            elif exc.status_code is None or exc.status_code >= 500:
-                message = (
-                    f"GitHub was unavailable while retrieving '{file_path}' at commit {commit_sha}."
-                )
-            else:
-                message = (
-                    f"GitHub returned HTTP {exc.status_code} while retrieving "
-                    f"'{file_path}' at commit {commit_sha}."
-                )
-
+            message = self._get_github_error_message(
+                exc=exc,
+                file_path=file_path,
+                commit_sha=commit_sha,
+            )
             return None, message, False
 
         except RuntimeError:
